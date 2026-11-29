@@ -169,8 +169,7 @@ dishInput.addEventListener('input', function () {
         item.innerText = match.dish_name;
 
         item.onclick = function () {
-            dishInput.value = match.dish_name;
-            suggestionsContainer.innerHTML = '';
+            startEdit(match); // Enters edit mode with the selected dish
         };
         suggestionsContainer.appendChild(item);
     });
