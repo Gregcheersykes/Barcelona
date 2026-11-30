@@ -151,9 +151,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const allergenText = links.length > 0
                 ? links.map(l => {
                     const name = escapeHtml(l.allergens.allergen_name);
-                    return l.comment
-                        ? `${name}* <em>(${escapeHtml(l.comment)})</em>`
-                        : name;
+                    return l.comment ? `${name}*` : name;
                 }).join(', ')
                 : 'None';
 

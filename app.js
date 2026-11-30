@@ -148,9 +148,9 @@ async function handleAllergyClick(event) {
 
                         const hasComment = dish.comments.length > 0;
 
-                        // Dish name, with an asterisk if there's a modification
+                        // Dish name only
                         const textSpan = document.createElement('span');
-                        textSpan.innerText = dish.dish_name + (hasComment ? '*' : '');
+                        textSpan.innerText = dish.dish_name;
 
                         checkbox.addEventListener('change', function() {
                             textSpan.style.textDecoration = this.checked ? 'line-through' : 'none';
@@ -162,7 +162,7 @@ async function handleAllergyClick(event) {
                         // Modification comment (not struck through, so it stays readable)
                         if (hasComment) {
                             const commentSpan = document.createElement('span');
-                            commentSpan.innerText = dish.comments.join('; ');
+                            commentSpan.innerText = dish.comments.map(c => '*' + c).join('  ');
                             commentSpan.style.marginLeft = '8px';
                             commentSpan.style.color = '#fbbf24';
                             commentSpan.style.fontStyle = 'italic';
