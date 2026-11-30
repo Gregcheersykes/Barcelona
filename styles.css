@@ -108,3 +108,63 @@ button:hover {
         font-size: 0.65rem;
     }
 }
+
+
+/* ---------- Flip card (waiter results) ---------- */
+.flip-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+.flip-btn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 1.25rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1), background-color 0.2s ease, color 0.2s ease;
+}
+
+.flip-btn.is-flipped {
+    transform: rotate(180deg);
+}
+
+.flip-scene {
+    perspective: 1000px;
+}
+
+/* Faces are stacked on top of each other; app.js sets the card's height to match
+   whichever side is showing, so the border box fits the visible list */
+.flip-card {
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1),
+                height 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+}
+
+.flip-card.is-flipped {
+    transform: rotateY(180deg);
+}
+
+.flip-face {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.flip-back {
+    transform: rotateY(180deg);
+}
+
+/* Backup for browsers without `inert`: the hidden side can't be tapped */
+.flip-card:not(.is-flipped) .flip-back,
+.flip-card.is-flipped .flip-front {
+    pointer-events: none;
+}
