@@ -139,8 +139,10 @@ async function handleAllergyClick(event) {
                         const listItem = document.createElement('li');
                         listItem.style.marginBottom = '5px';
 
+                        // display:block makes the whole row clickable, not just the text
                         const label = document.createElement('label');
                         label.style.cursor = 'pointer';
+                        label.style.display = 'block';
 
                         const checkbox = document.createElement('input');
                         checkbox.type = 'checkbox';
@@ -152,14 +154,19 @@ async function handleAllergyClick(event) {
                         const textSpan = document.createElement('span');
                         textSpan.innerText = dish.dish_name;
 
+                        // Everything in this array gets struck out when the row is checked
+                        const struckElements = [textSpan];
+
                         checkbox.addEventListener('change', function() {
-                            textSpan.style.textDecoration = this.checked ? 'line-through' : 'none';
+                            struckElements.forEach(el => {
+                                el.style.textDecoration = this.checked ? 'line-through' : 'none';
+                            });
                         });
 
                         label.appendChild(checkbox);
                         label.appendChild(textSpan);
 
-                        // Modification comment (not struck through, so it stays readable)
+                        // Modification comment (struck out along with the name)
                         if (hasComment) {
                             const commentSpan = document.createElement('span');
                             commentSpan.innerText = dish.comments.map(c => '*' + c).join('  ');
@@ -167,6 +174,7 @@ async function handleAllergyClick(event) {
                             commentSpan.style.color = '#fbbf24';
                             commentSpan.style.fontStyle = 'italic';
                             label.appendChild(commentSpan);
+                            struckElements.push(commentSpan);
                         }
 
                         listItem.appendChild(label);
