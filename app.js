@@ -20,6 +20,9 @@ const ALLERGEN_MAP = {
     'Vegan':       ['Meat', 'Dairy', 'Egg', 'Seafood', 'Shellfish', 'Honey']
 };
 
+// Known sections in your preferred order, then any unexpected sections, then 'Other'
+const SECTION_ORDER = ['Charcuterie & Cheese', 'Tapas', 'Salads', 'Large Plates', 'Desserts', 'Drinks'];
+
 // 3. On page load, compare the map against the database and warn in the console
 //    if any allergen name isn't found (a mismatch would silently return no results).
 async function validateAllergenNames() {
@@ -42,6 +45,117 @@ async function validateAllergenNames() {
     });
 }
 
+// Sort dishes A–Z by name
+function sortByName(dishes) {
+    return [...dishes].sort((a, b) =>
+        a.dish_name.localeCompare(b.dish_name, undefined, { sensitivity: 'base' }));
+}
+
+// Build the section headers + checkbox lists for a set of dishes.
+// Used for BOTH sides of the card so they always look identical.
+// Dishes with a `comments` array get the amber *comment (only the front side passes comments).
+function buildDishSections(dishes) {
+    const fragment = document.createDocumentFragment();
+
+    // Group dishes by menu_section
+    const groupedDishes = {};
+    dishes.forEach(dish => {
+        const section = dish.menu_section || 'Other';
+        if (!groupedDishes[section]) {
+            groupedDishes[section] = [];
+        }
+        groupedDishes[section].push(dish);
+    });
+
+    const orderedSections = [
+        ...SECTION_ORDER,
+        ...Object.keys(groupedDishes).filter(s => !SECTION_ORDER.includes(s) && s !== 'Other'),
+        'Other'
+    ];
+
+    orderedSections.forEach(section => {
+        if (!groupedDishes[section] || groupedDishes[section].length === 0) return;
+
+        // Section header
+        const header = document.createElement('h2');
+        header.innerText = section;
+        header.style.marginTop = '20px';
+        header.style.marginBottom = '10px';
+        fragment.appendChild(header);
+
+        // List for this section
+        const list = document.createElement('ul');
+        list.style.paddingLeft = '20px';
+        list.style.listStyle = 'none';
+        list.style.marginBottom = '15px';
+
+        groupedDishes[section].forEach(dish => {
+            const listItem = document.createElement('li');
+            listItem.style.marginBottom = '5px';
+
+            // display:block makes the whole row clickable, not just the text
+            const label = document.createElement('label');
+            label.style.cursor = 'pointer';
+            label.style.display = 'block';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.style.marginRight = '10px';
+
+            const textSpan = document.createElement('span');
+            textSpan.innerText = dish.dish_name;
+
+            // Everything in this array gets struck out when the row is checked
+            const struckElements = [textSpan];
+
+            checkbox.addEventListener('change', function () {
+                struckElements.forEach(el => {
+                    el.style.textDecoration = this.checked ? 'line-through' : 'none';
+                });
+            });
+
+            label.appendChild(checkbox);
+            label.appendChild(textSpan);
+
+            // Modification comment (struck out along with the name)
+            if (dish.comments && dish.comments.length > 0) {
+                const commentSpan = document.createElement('span');
+                commentSpan.innerText = dish.comments.map(c => '*' + c).join('  ');
+                commentSpan.style.marginLeft = '8px';
+                commentSpan.style.color = '#fbbf24';
+                commentSpan.style.fontStyle = 'italic';
+                label.appendChild(commentSpan);
+                struckElements.push(commentSpan);
+            }
+
+            listItem.appendChild(label);
+            list.appendChild(listItem);
+        });
+
+        fragment.appendChild(list);
+    });
+
+    return fragment;
+}
+
+// Build one face of the card (title + dish list, or a message if there are no dishes)
+function buildFace(faceClass, titleText, emptyText, dishes) {
+    const face = document.createElement('div');
+    face.className = `flip-face ${faceClass}`;
+
+    if (dishes.length === 0) {
+        face.innerText = emptyText;
+        return face;
+    }
+
+const title = document.createElement('h5');
+title.innerHTML = titleText;  
+title.style.marginBottom = '15px';
+face.appendChild(title);
+face.appendChild(buildDishSections(dishes));
+return face;
+}   
+
 // 4. The function that runs when a button is clicked
 async function handleAllergyClick(event) {
     // currentTarget is always the button, even if a child element was clicked
@@ -57,140 +171,134 @@ async function handleAllergyClick(event) {
 
     console.log("Fetching dishes for: " + buttonText);
 
-    // 5. Ask Supabase for matching dishes. We go through the dish_allergens link table
-    //    so we can also pull each link's modification comment.
-    const { data, error } = await supabaseClient
-        .from('dishes')
-        .select('id, dish_name, menu_section, dish_allergens!inner(comment, allergens!inner(allergen_name))')
-        .in('dish_allergens.allergens.allergen_name', searchAllergens);
+    // 5. Two queries at once:
+    //    (a) dishes that match the allergen (with each link's modification comment)
+    //    (b) every dish on the menu, so we can work out the inverse ("safe") list
+    const [unsafeResult, allResult] = await Promise.all([
+        supabaseClient
+            .from('dishes')
+            .select('id, dish_name, menu_section, dish_allergens!inner(comment, allergens!inner(allergen_name))')
+            .in('dish_allergens.allergens.allergen_name', searchAllergens),
+        supabaseClient
+            .from('dishes')
+            .select('id, dish_name, menu_section')
+    ]);
 
     // Find the container, clear old results, and make it visible
     const resultsContainer = document.getElementById('results-container');
     resultsContainer.innerHTML = '';
     resultsContainer.style.display = 'block';
 
-    if (error) {
-        console.error("Error fetching data:", error.message || error);
+    // If EITHER query failed, show an error rather than a possibly wrong list
+    if (unsafeResult.error || allResult.error) {
+        const err = unsafeResult.error || allResult.error;
+        console.error("Error fetching data:", err.message || err);
         resultsContainer.innerText = 'Error fetching data.';
-    } else {
-        // 6. Remove duplicates by ID and gather the modification comments.
-        //    Only comments on allergens that match THIS search are kept, so a tree nut
-        //    comment never shows up under Dairy (and vice versa).
-        const uniqueDishesMap = new Map();
-        (data || []).forEach(dish => {
-            if (uniqueDishesMap.has(dish.id)) return;
+        resultsContainer.scrollIntoView({ behavior: 'smooth' });
+        return;
+    }
 
-            const comments = (dish.dish_allergens || [])
-                .filter(link => link.allergens && searchAllergens.includes(link.allergens.allergen_name))
-                .map(link => (link.comment || '').trim())
-                .filter(Boolean);
+    // 6. Remove duplicates by ID and gather the modification comments.
+    //    Only comments on allergens that match THIS search are kept, so a tree nut
+    //    comment never shows up under Dairy (and vice versa).
+    const uniqueDishesMap = new Map();
+    (unsafeResult.data || []).forEach(dish => {
+        if (uniqueDishesMap.has(dish.id)) return;
 
-            uniqueDishesMap.set(dish.id, { ...dish, comments: [...new Set(comments)] });
-        });
+        const comments = (dish.dish_allergens || [])
+            .filter(link => link.allergens && searchAllergens.includes(link.allergens.allergen_name))
+            .map(link => (link.comment || '').trim())
+            .filter(Boolean);
 
-        const unsafeDishes = Array.from(uniqueDishesMap.values())
-            .sort((a, b) => a.dish_name.localeCompare(b.dish_name, undefined, { sensitivity: 'base' }));
+        uniqueDishesMap.set(dish.id, { ...dish, comments: [...new Set(comments)] });
+    });
 
+    const unsafeDishes = sortByName(Array.from(uniqueDishesMap.values()));
 
-        if (unsafeDishes.length === 0) {
-            resultsContainer.innerText = `No unsafe items found for ${buttonText}.`;
-        } else {
-            // Create a title
-            const title = document.createElement('h5');
-            title.innerText = `Cross off or modify the following items on the menu for ${buttonText}:`;
-            title.style.marginBottom = '15px';
-            resultsContainer.appendChild(title);
+    // 7. The inverse: every dish whose id is NOT in the unsafe list
+    const unsafeIds = new Set(unsafeDishes.map(d => d.id));
+    const safeDishes = sortByName((allResult.data || []).filter(d => !unsafeIds.has(d.id)));
 
-            // Group dishes by menu_section
-            const groupedDishes = {};
-            unsafeDishes.forEach(dish => {
-                const section = dish.menu_section || 'Other';
-                if (!groupedDishes[section]) {
-                    groupedDishes[section] = [];
-                }
-                groupedDishes[section].push(dish);
-            });
+    // 8. Build the flip card. The button flips it; both faces share the same grid cell
+    //    so the card is as tall as the taller side.
+    const flipRow = document.createElement('div');
+    flipRow.className = 'flip-row';
 
-            // Known sections in your preferred order, then any unexpected sections, then 'Other'
-            const sectionOrder = ['Charcuterie & Cheese', 'Tapas', 'Salads', 'Large Plates', 'Desserts', 'Drinks'];
-            const orderedSections = [
-                ...sectionOrder,
-                ...Object.keys(groupedDishes).filter(s => !sectionOrder.includes(s) && s !== 'Other'),
-                'Other'
-            ];
+    const flipBtn = document.createElement('button');
+    flipBtn.type = 'button';
+    flipBtn.className = 'flip-btn';
+    flipBtn.innerText = '↻';
+    flipBtn.title = 'Flip to see what the guest CAN eat';
+    flipBtn.setAttribute('aria-label', 'Flip to see what the guest can eat');
+    flipBtn.setAttribute('aria-pressed', 'false');
+    flipRow.appendChild(flipBtn);
 
-            // Render each section
-            orderedSections.forEach(section => {
-                if (groupedDishes[section] && groupedDishes[section].length > 0) {
-                    // Create H2 Header
-                    const header = document.createElement('h2');
-                    header.innerText = section;
-                    header.style.marginTop = '20px';
-                    header.style.marginBottom = '10px';
-                    resultsContainer.appendChild(header);
+    const scene = document.createElement('div');
+    scene.className = 'flip-scene';
 
-                    // Create the list for this section
-                    const list = document.createElement('ul');
-                    list.style.paddingLeft = '20px';
-                    list.style.listStyle = 'none';
-                    list.style.marginBottom = '15px';
+    const card = document.createElement('div');
+    card.className = 'flip-card';
 
-                    groupedDishes[section].forEach(dish => {
-                        const listItem = document.createElement('li');
-                        listItem.style.marginBottom = '5px';
+   const front = buildFace(
+    'flip-front',
+    `<strong>Unsafe Items:</strong> Cross off or modify the following items on the menu for <strong>${buttonText}</strong> restrictions.<br><br>Take note of any chef comments highlighted with asterisks.`,
+    `<br><br>No unsafe items found for ${buttonText}.`,
+    unsafeDishes
+);
 
-                        // display:block makes the whole row clickable, not just the text
-                        const label = document.createElement('label');
-                        label.style.cursor = 'pointer';
-                        label.style.display = 'block';
+    const back = buildFace(
+        'flip-back',
+        `<strong>Safe Items:</strong> Make a note of these items on the menu for <strong>${buttonText}</strong> restrictions:`, 
+        `No safe items found for ${buttonText}.`,
+        safeDishes
+    );
 
-                        const checkbox = document.createElement('input');
-                        checkbox.type = 'checkbox';
-                        checkbox.style.marginRight = '10px';
+    back.inert = true; // hidden side can't be tabbed to or tapped
 
-                        const hasComment = dish.comments.length > 0;
+    card.appendChild(front);
+    card.appendChild(back);
+    scene.appendChild(card);
 
-                        // Dish name only
-                        const textSpan = document.createElement('span');
-                        textSpan.innerText = dish.dish_name;
+    // Size the card to whichever side is showing, so the border box fits that list
+    function fitCardHeight() {
+        const active = card.classList.contains('is-flipped') ? back : front;
+        card.style.height = active.offsetHeight + 'px';
+    }
 
-                        // Everything in this array gets struck out when the row is checked
-                        const struckElements = [textSpan];
+    flipBtn.addEventListener('click', () => {
+        const flipped = card.classList.toggle('is-flipped');
+        flipBtn.classList.toggle('is-flipped', flipped);
+        flipBtn.setAttribute('aria-pressed', String(flipped));
 
-                        checkbox.addEventListener('change', function() {
-                            struckElements.forEach(el => {
-                                el.style.textDecoration = this.checked ? 'line-through' : 'none';
-                            });
-                        });
+        const nextLabel = flipped
+            ? 'Flip to see what to cross off'
+            : 'Flip to see what the guest can eat';
+        flipBtn.title = nextLabel;
+        flipBtn.setAttribute('aria-label', nextLabel);
 
-                        label.appendChild(checkbox);
-                        label.appendChild(textSpan);
+        front.inert = flipped;
+        back.inert = !flipped;
 
-                        // Modification comment (struck out along with the name)
-                        if (hasComment) {
-                            const commentSpan = document.createElement('span');
-                            commentSpan.innerText = dish.comments.map(c => '*' + c).join('  ');
-                            commentSpan.style.marginLeft = '8px';
-                            commentSpan.style.color = '#fbbf24';
-                            commentSpan.style.fontStyle = 'italic';
-                            label.appendChild(commentSpan);
-                            struckElements.push(commentSpan);
-                        }
+        fitCardHeight();
+        resultsContainer.scrollIntoView({ behavior: 'smooth' });
+    });
 
-                        listItem.appendChild(label);
-                        list.appendChild(listItem);
-                    });
+    resultsContainer.appendChild(flipRow);
+    resultsContainer.appendChild(scene);
 
-                    resultsContainer.appendChild(list);
-                }
-            });
-        }
+    // Measure now that it's on the page, and re-measure if text wraps differently
+    // (screen rotation, fonts loading, etc.)
+    fitCardHeight();
+    if (window.ResizeObserver) {
+        const observer = new ResizeObserver(fitCardHeight);
+        observer.observe(front);
+        observer.observe(back);
     }
 
     resultsContainer.scrollIntoView({ behavior: 'smooth' });
 }
 
-// 7. Attach the listener to your buttons
+// 9. Attach the listener to your buttons
 const buttons = document.querySelectorAll('.allergy-btn');
 buttons.forEach(button => {
     button.addEventListener('click', handleAllergyClick);
