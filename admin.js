@@ -32,6 +32,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
 // ---------- Shared elements and state ----------
 const dishInput = document.getElementById('dish-name-input');
+const categorySelect = document.getElementById('category-select');
 const suggestionsContainer = document.getElementById('suggestions-list');
 const saveBtn = document.getElementById('save-dish-btn');
 const cancelBtn = document.getElementById('cancel-edit-btn');
@@ -86,7 +87,7 @@ async function loadAllergens() {
 async function loadDishes() {
     const { data: dishes, error } = await supabaseClient
         .from('dishes')
-        .select('id, dish_name, allergens (id, allergen_name)')
+        .select('id, dish_name, menu_section, allergens (id, allergen_name)')
         .order('dish_name', { ascending: true });
 
     if (error) {
@@ -180,6 +181,7 @@ dishInput.addEventListener('input', function () {
 function startEdit(dish) {
     editingDishId = dish.id;
     dishInput.value = dish.dish_name;
+    categorySelect.value = dish.menu_section || '';
     suggestionsContainer.innerHTML = '';
 
     const selected = (dish.allergens || []).map(a => String(a.id));
@@ -200,6 +202,7 @@ function startEdit(dish) {
 function resetForm() {
     editingDishId = null;
     dishInput.value = '';
+    categorySelect.value = '';
     suggestionsContainer.innerHTML = '';
     document.querySelectorAll('#allergen-checkboxes input').forEach(cb => cb.checked = false);
     formTitle.textContent = 'Add New Item';
@@ -220,10 +223,10 @@ function highlightRow(id) {
 
 // ---------- Save logic ----------
 // Insert a new dish + its allergen links. Returns the new id, or null on failure.
-async function addDish(name, allergenIds) {
+async function addDish(name, category, allergenIds) {
     const { data: newDish, error: dishError } = await supabaseClient
         .from('dishes')
-        .insert({ dish_name: name })
+        .insert({ dish_name: name, menu_section: category })
         .select()
         .single();
 
@@ -253,10 +256,10 @@ async function addDish(name, allergenIds) {
 
 // Rename the dish, then add/remove only the allergen links that changed.
 // Returns the dish id, or null on failure.
-async function updateDish(id, name, newIds) {
+async function updateDish(id, name, category, newIds) {
     const { data, error } = await supabaseClient
         .from('dishes')
-        .update({ dish_name: name })
+        .update({ dish_name: name, menu_section: category })
         .eq('id', id)
         .select();
 
@@ -310,6 +313,13 @@ saveBtn.addEventListener('click', async function () {
         return;
     }
 
+    const category = categorySelect.value;
+    if (!category) {
+        alert('Please select a category.');
+        categorySelect.focus();
+        return;
+    }
+
     const allergenIds = Array.from(
         document.querySelectorAll('#allergen-checkboxes input:checked')
     ).map(cb => cb.value);
@@ -317,8 +327,8 @@ saveBtn.addEventListener('click', async function () {
     saveBtn.disabled = true; // prevent double-clicks
 
     const savedId = editingDishId
-        ? await updateDish(editingDishId, dishName, allergenIds)
-        : await addDish(dishName, allergenIds);
+        ? await updateDish(editingDishId, dishName, category, allergenIds)
+        : await addDish(dishName, category, allergenIds);
 
     saveBtn.disabled = false;
     if (!savedId) return; // error already shown; keep the form as the user left it
