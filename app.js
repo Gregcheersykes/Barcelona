@@ -79,7 +79,9 @@ async function handleAllergyClick(event) {
                 uniqueDishesMap.set(dish.id, dish);
             }
         });
-        const unsafeDishes = Array.from(uniqueDishesMap.values());
+            const unsafeDishes = Array.from(uniqueDishesMap.values())
+            .sort((a, b) => a.dish_name.localeCompare(b.dish_name, undefined, { sensitivity: 'base' }));
+
 
         if (unsafeDishes.length === 0) {
             resultsContainer.innerText = `No unsafe items found for ${buttonText}.`;
