@@ -57,11 +57,12 @@ async function handleAllergyClick(event) {
 
     console.log("Fetching dishes for: " + buttonText);
 
-    // 5. Ask Supabase for the data directly from the 'dishes' table
+    // 5. Ask Supabase for matching dishes. We go through the dish_allergens link table
+    //    so we can also pull each link's modification comment.
     const { data, error } = await supabaseClient
         .from('dishes')
-        .select('id, dish_name, menu_section, allergens!inner(*)')
-        .in('allergens.allergen_name', searchAllergens);
+        .select('id, dish_name, menu_section, dish_allergens!inner(comment, allergens!inner(allergen_name))')
+        .in('dish_allergens.allergens.allergen_name', searchAllergens);
 
     // Find the container, clear old results, and make it visible
     const resultsContainer = document.getElementById('results-container');
@@ -72,14 +73,22 @@ async function handleAllergyClick(event) {
         console.error("Error fetching data:", error.message || error);
         resultsContainer.innerText = 'Error fetching data.';
     } else {
-        // 6. Remove duplicates by ID (in case a dish matches multiple allergens in the search)
+        // 6. Remove duplicates by ID and gather the modification comments.
+        //    Only comments on allergens that match THIS search are kept, so a tree nut
+        //    comment never shows up under Dairy (and vice versa).
         const uniqueDishesMap = new Map();
         (data || []).forEach(dish => {
-            if (!uniqueDishesMap.has(dish.id)) {
-                uniqueDishesMap.set(dish.id, dish);
-            }
+            if (uniqueDishesMap.has(dish.id)) return;
+
+            const comments = (dish.dish_allergens || [])
+                .filter(link => link.allergens && searchAllergens.includes(link.allergens.allergen_name))
+                .map(link => (link.comment || '').trim())
+                .filter(Boolean);
+
+            uniqueDishesMap.set(dish.id, { ...dish, comments: [...new Set(comments)] });
         });
-            const unsafeDishes = Array.from(uniqueDishesMap.values())
+
+        const unsafeDishes = Array.from(uniqueDishesMap.values())
             .sort((a, b) => a.dish_name.localeCompare(b.dish_name, undefined, { sensitivity: 'base' }));
 
 
@@ -137,8 +146,11 @@ async function handleAllergyClick(event) {
                         checkbox.type = 'checkbox';
                         checkbox.style.marginRight = '10px';
 
+                        const hasComment = dish.comments.length > 0;
+
+                        // Dish name, with an asterisk if there's a modification
                         const textSpan = document.createElement('span');
-                        textSpan.innerText = dish.dish_name;
+                        textSpan.innerText = dish.dish_name + (hasComment ? '*' : '');
 
                         checkbox.addEventListener('change', function() {
                             textSpan.style.textDecoration = this.checked ? 'line-through' : 'none';
@@ -146,6 +158,17 @@ async function handleAllergyClick(event) {
 
                         label.appendChild(checkbox);
                         label.appendChild(textSpan);
+
+                        // Modification comment (not struck through, so it stays readable)
+                        if (hasComment) {
+                            const commentSpan = document.createElement('span');
+                            commentSpan.innerText = dish.comments.join('; ');
+                            commentSpan.style.marginLeft = '8px';
+                            commentSpan.style.color = '#fbbf24';
+                            commentSpan.style.fontStyle = 'italic';
+                            label.appendChild(commentSpan);
+                        }
+
                         listItem.appendChild(label);
                         list.appendChild(listItem);
                     });
