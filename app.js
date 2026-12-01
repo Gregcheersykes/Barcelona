@@ -248,7 +248,7 @@ async function handleAllergyClick(event) {
 
     const back = buildFace(
         'flip-back',
-        `<strong>Safe Items:</strong> Make a note of these items on the menu for <strong>${buttonText}</strong> restrictions:`, 
+        `<strong>Safe Items:</strong> Make a note of these items on the menu for safe <strong>${buttonText}</strong> items:`, 
         `No safe items found for ${buttonText}.`,
         safeDishes
     );
